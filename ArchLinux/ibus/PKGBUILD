@@ -1,34 +1,39 @@
+# Original Maintainer: asifakonjee <https://github.com/asifakonjee>
+#
+# OpenBangla Keyboard, ibus backend, built from the upstream develop branch.
+
 pkgname=ibus-openbangla-git
-pkgver=2.0.0.r110.gb1a3a6f
+pkgver=2.0.0.r128.g88f9532
 pkgrel=1
-pkgdesc="An OpenSource Bengali Input Method for Fcitx5"
-arch=('x86_64')
-url="https://openbangla.github.io"
-license=('GPL3')
+pkgdesc="An OpenSource, Unicode compliant Bengali input method (ibus backend, upstream develop)"
+arch=('x86_64' 'aarch64')
+url="https://openbangla.org/"
+license=('GPL-3.0-or-later')
 
-# Handle conflicts/replaces with openbangla-keyboard-bin
+# These packages all install into the same /usr tree, so they cannot coexist.
 provides=('openbangla-keyboard' 'openbangla-keyboard-bin')
-conflicts=('openbangla-keyboard' 'openbangla-keyboard-bin')
-replaces=('openbangla-keyboard-bin')
+conflicts=('openbangla-keyboard' 'openbangla-keyboard-bin' 'fcitx5-openbangla-git')
 
-# Runtime dependencies (must be present when using the package)
+# Runtime dependencies
 depends=(
-    'ibus'           # Core requirement
-    'qt5-base'       # QT integration core
-    'zstd'           # Compression library used
-    'gcc-libs'       # Runtime libraries
-    'libibus'        # Core requirement
+    'ibus'        # input method framework
+    'libibus'     # ibus development-compatible library package
+    'qt5-base'    # Qt integration core
+    'qt5-svg'     # required by upstream CMakeLists (Qt5 Svg component)
+    'zstd'        # compression library used by the engine
 )
 
-# Build-time dependencies (only needed during compilation)
+# Build-time dependencies
 makedepends=(
-    'base-devel'     # Basic build tools
-    'cmake'          # Build system
-    'rust'           # For engine components
-    'git'            # For cloning repos
+    'cmake'
+    'rustup'   # current stable toolchain instead of the pinned 'rust' package
+    'git'
 )
 
-# Optional components (enhanced functionality)
+# Optional integration, not required to type
+optdepends=(
+    'ibus-qt: Qt input method modules'
+)
 
 source=(
     "openbangla-keyboard::git+https://github.com/OpenBangla/OpenBangla-Keyboard#branch=develop"
@@ -49,13 +54,28 @@ prepare() {
 }
 
 build() {
-    cmake -B build -S openbangla-keyboard \
-        -DCMAKE_INSTALL_PREFIX="/usr" \
+    # rustup ships no toolchain of its own, so make sure one exists in this
+    # (possibly clean chroot) build environment.
+    if ! rustc --version >/dev/null 2>&1; then
+        rustup toolchain install stable --profile minimal
+        rustup default stable
+    fi
+
+    # Upstream builds the Rust engine through corrosion-rs, so no
+    # CMAKE_EXPERIMENTAL_RUST flag is needed any more.
+    cmake -S openbangla-keyboard -B build \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr \
         -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-        -DENABLE_IBUS=OFF
-    make -C build -j$(nproc)
+        -DENABLE_IBUS=ON \
+        -DENABLE_FCITX=OFF
+    cmake --build build --parallel "$(nproc)"
 }
 
 package() {
-    make -C build DESTDIR="$pkgdir" install
+    DESTDIR="$pkgdir" cmake --install build
+
+    # Drop anything that belongs to the fcitx5 backend.
+    rm -rf "$pkgdir"/usr/share/fcitx5
+    rm -rf "$pkgdir"/usr/lib/fcitx5
 }
